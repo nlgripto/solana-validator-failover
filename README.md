@@ -252,6 +252,22 @@ validator:
     # default: 5m
     min_time_to_leader_slot: 5m
 
+    # After the active node's set-identity command returns, its validator may still be
+    # draining the last vote or two — those late votes are written to the tower file
+    # after the command exits. Syncing the tower before it settles ships a tower that is
+    # behind the on-chain vote state, and the vote program then rejects the new active
+    # node's votes for ~31 slots (ConfirmationRollBack/LockoutConflict) — roughly 350
+    # vote credits lost per failover. This wait snapshots the tower only once it has
+    # stopped changing. Costs up to ~1s of extra handoff time; defaults shown below.
+    tower_settle:
+      enabled: true
+      # how often to re-hash the tower file while waiting
+      poll_interval: 50ms
+      # how long the file must be unchanged to be considered settled (~2 slot times)
+      settle_duration: 800ms
+      # hard cap on the total wait; on expiry the latest snapshot is shipped anyway
+      max_wait: 5s
+
     # post-failover monitoring config
     monitor:
       # monitoring of credit rank pre and post failover

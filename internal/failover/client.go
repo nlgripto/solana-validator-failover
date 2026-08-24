@@ -33,6 +33,7 @@ type ClientConfig struct {
 	SolanaRPCClient                solana.ClientInterface
 	RPCURL                         string
 	SkipTowerSync                  bool
+	TowerSettle                    TowerSettleParams
 	Rollback                       hooks.RollbackConfig
 	// TLSConfig is an optional mTLS config. When non-nil, the client presents its
 	// certificate to the server and verifies the server's certificate against the CA.
@@ -57,6 +58,7 @@ type Client struct {
 	serverName                     string
 	serverAddress                  string
 	skipTowerSync                  bool
+	towerSettle                    TowerSettleParams
 	rollback                       hooks.RollbackConfig
 	tlsConfig                      *tls.Config // non-nil when mTLS is enabled
 }
@@ -86,6 +88,7 @@ func NewClientFromConfig(config ClientConfig) (client *Client, err error) {
 		serverName:                     config.ServerName,
 		serverAddress:                  config.ServerAddress,
 		skipTowerSync:                  config.SkipTowerSync,
+		towerSettle:                    config.TowerSettle,
 		rollback:                       config.Rollback,
 		tlsConfig:                      clientTLSConfig,
 	}
@@ -232,6 +235,30 @@ func (c *Client) Start() {
 		c.logger.Info("skipping tower file sync")
 		// Don't send anything - server won't wait for tower file when skipTowerSync is true
 	} else {
+		// The validator's vote pipeline drains asynchronously after set-identity
+		// returns — the last vote or two can still hit the tower file. Snapshotting
+		// too early ships a tower behind the on-chain vote state, which makes the
+		// vote program reject the new active node's votes for ~31 slots
+		// (ConfirmationRollBack/LockoutConflict) until the inherited entries rotate out.
+		if c.towerSettle.Enabled {
+			settleRes, settleErr := waitForTowerSettle(c.failoverStream.GetActiveNodeInfo().TowerFile, c.towerSettle)
+			switch {
+			case settleErr != nil:
+				c.logger.Warn("tower settle wait failed - proceeding with current tower file", "err", settleErr)
+			case settleRes.timedOut:
+				c.logger.Warn("tower file still changing after max wait - proceeding with latest snapshot",
+					"waited", settleRes.waited.Round(time.Millisecond).String(),
+					"updates_seen", settleRes.updatesSeen,
+				)
+			case settleRes.updatesSeen > 0:
+				c.logger.Infof("tower file settled after %s (%d late vote write(s) captured after set-identity returned)",
+					settleRes.waited.Round(time.Millisecond), settleRes.updatesSeen)
+			default:
+				c.logger.Debugf("tower file already settled (no writes after set-identity, waited %s)",
+					settleRes.waited.Round(time.Millisecond))
+			}
+		}
+
 		c.logger.Infof("sending tower file to %s", style.RenderPassiveString(c.failoverStream.GetPassiveNodeInfo().Hostname, false))
 
 		// Read the tower file into TowerFileBytes
@@ -334,7 +361,7 @@ func (c *Client) waitUntilStartOfNextSlot() (newSlot uint64, err error) {
 	// ~5ms average detection lag vs ~25ms at the previous 50ms interval.
 	// On RPC error use a longer back-off to avoid hammering a struggling local node.
 	const (
-		pollInterval      = 10 * time.Millisecond
+		pollInterval       = 10 * time.Millisecond
 		errorRetryInterval = 50 * time.Millisecond
 	)
 	for {

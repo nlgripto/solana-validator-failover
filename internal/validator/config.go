@@ -36,11 +36,24 @@ type FailoverConfig struct {
 	Hooks                         hooks.FailoverHooks  `mapstructure:"hooks"`
 	Rollback                      hooks.RollbackConfig `mapstructure:"rollback"`
 	MinimumTimeToLeaderSlot       string               `mapstructure:"min_time_to_leader_slot"`
+	TowerSettle                   TowerSettleConfig    `mapstructure:"tower_settle"`
 	Monitor                       MonitorConfig        `mapstructure:"monitor"`
 	Peers                         PeersConfig          `mapstructure:"peers"`
 	Server                        ServerConfig         `mapstructure:"server"`
 	TLS                           TLSConfig            `mapstructure:"tls"`
 	IsDryRun                      bool
+}
+
+// TowerSettleConfig controls the wait, after the active node's set-identity
+// command returns, for the validator to finish writing its final votes to the
+// tower file before it is snapshotted and synced. The vote pipeline drains
+// asynchronously, and shipping a tower that is behind the on-chain vote state
+// costs the new active node ~31 slots of rejected votes.
+type TowerSettleConfig struct {
+	Enabled        bool   `mapstructure:"enabled"`         // default: true
+	PollInterval   string `mapstructure:"poll_interval"`   // how often to re-hash the tower file
+	SettleDuration string `mapstructure:"settle_duration"` // how long the file must be unchanged to be considered settled
+	MaxWait        string `mapstructure:"max_wait"`        // hard cap on the total wait; on expiry the latest snapshot is shipped
 }
 
 // TLSConfig holds the optional mTLS configuration for the QUIC connection between validators.

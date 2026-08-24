@@ -33,6 +33,20 @@ const (
 	// DefaultFailoverMinimumTimeToLeaderSlot is the default minimum time to leader slot for the failover server
 	DefaultFailoverMinimumTimeToLeaderSlot = "5m"
 
+	// DefaultFailoverTowerSettleEnabled is the default for waiting for the tower file to
+	// settle after set-identity before syncing it
+	DefaultFailoverTowerSettleEnabled = true
+
+	// DefaultFailoverTowerSettlePollInterval is the default poll interval for the tower settle wait
+	DefaultFailoverTowerSettlePollInterval = "50ms"
+
+	// DefaultFailoverTowerSettleSettleDuration is the default duration the tower file must be
+	// unchanged before it is considered settled (~2 slot times)
+	DefaultFailoverTowerSettleSettleDuration = "800ms"
+
+	// DefaultFailoverTowerSettleMaxWait is the default hard cap on the tower settle wait
+	DefaultFailoverTowerSettleMaxWait = "5s"
+
 	// DefaultFailoverMonitorCreditSamplesCount is the default credit samples count for the failover server
 	DefaultFailoverMonitorCreditSamplesCount = 5
 
@@ -103,6 +117,10 @@ func (s *SolanaValidatorFailover) LoadFromConfigFile(configPath string) (err err
 	v.SetDefault("validator.average_slot_duration", DefaultAverageSlotDuration)
 	v.SetDefault("validator.cluster", DefaultCluster)
 	v.SetDefault("validator.failover.min_time_to_leader_slot", DefaultFailoverMinimumTimeToLeaderSlot)
+	v.SetDefault("validator.failover.tower_settle.enabled", DefaultFailoverTowerSettleEnabled)
+	v.SetDefault("validator.failover.tower_settle.poll_interval", DefaultFailoverTowerSettlePollInterval)
+	v.SetDefault("validator.failover.tower_settle.settle_duration", DefaultFailoverTowerSettleSettleDuration)
+	v.SetDefault("validator.failover.tower_settle.max_wait", DefaultFailoverTowerSettleMaxWait)
 	v.SetDefault("validator.failover.monitor.credit_samples.count", DefaultFailoverMonitorCreditSamplesCount)
 	v.SetDefault("validator.failover.monitor.credit_samples.interval", DefaultFailoverMonitorCreditSamplesInterval)
 	v.SetDefault("validator.failover.server.heartbeat_interval", DefaultFailoverServerHeartbeatInterval)

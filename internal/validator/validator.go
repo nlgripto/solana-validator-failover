@@ -64,6 +64,7 @@ type Validator struct {
 	Identities                     *identities.Identities
 	LedgerDir                      string
 	MinimumTimeToLeaderSlot        time.Duration
+	TowerSettle                    failover.TowerSettleParams
 	Peers                          Peers
 	PublicIP                       string
 	RPCAddress                     string
@@ -166,6 +167,12 @@ func (v *Validator) NewFromConfig(cfg *Config) error {
 
 	// get minimum time to leader slot parse and set
 	err = v.configureMinimumTimeToLeaderSlot(cfg.Failover.MinimumTimeToLeaderSlot)
+	if err != nil {
+		return err
+	}
+
+	// parse and set the tower settle wait
+	err = v.configureTowerSettle(cfg.Failover.TowerSettle)
 	if err != nil {
 		return err
 	}
@@ -591,6 +598,44 @@ func (v *Validator) configureMinimumTimeToLeaderSlot(timeToLeaderSlotDurationStr
 	return nil
 }
 
+// configureTowerSettle parses and validates the tower settle wait configuration
+func (v *Validator) configureTowerSettle(cfg TowerSettleConfig) (err error) {
+	v.TowerSettle.Enabled = cfg.Enabled
+	if !cfg.Enabled {
+		v.logger.Debug("tower settle wait disabled")
+		return nil
+	}
+
+	v.TowerSettle.PollInterval, err = time.ParseDuration(cfg.PollInterval)
+	if err != nil {
+		return fmt.Errorf("failed to parse tower_settle.poll_interval %s: %w", cfg.PollInterval, err)
+	}
+	v.TowerSettle.SettleDuration, err = time.ParseDuration(cfg.SettleDuration)
+	if err != nil {
+		return fmt.Errorf("failed to parse tower_settle.settle_duration %s: %w", cfg.SettleDuration, err)
+	}
+	v.TowerSettle.MaxWait, err = time.ParseDuration(cfg.MaxWait)
+	if err != nil {
+		return fmt.Errorf("failed to parse tower_settle.max_wait %s: %w", cfg.MaxWait, err)
+	}
+
+	if v.TowerSettle.PollInterval <= 0 || v.TowerSettle.SettleDuration <= 0 || v.TowerSettle.MaxWait <= 0 {
+		return fmt.Errorf("tower_settle durations must all be positive (poll_interval=%s settle_duration=%s max_wait=%s)",
+			v.TowerSettle.PollInterval, v.TowerSettle.SettleDuration, v.TowerSettle.MaxWait)
+	}
+	if v.TowerSettle.SettleDuration > v.TowerSettle.MaxWait {
+		return fmt.Errorf("tower_settle.settle_duration %s must not exceed tower_settle.max_wait %s",
+			v.TowerSettle.SettleDuration, v.TowerSettle.MaxWait)
+	}
+
+	v.logger.Debug("tower settle wait set",
+		"poll_interval", v.TowerSettle.PollInterval.String(),
+		"settle_duration", v.TowerSettle.SettleDuration.String(),
+		"max_wait", v.TowerSettle.MaxWait.String(),
+	)
+	return nil
+}
+
 // GetHostname returns the hostname - can be overridden in tests
 func (v *Validator) GetHostname() (string, error) {
 	return os.Hostname()
@@ -856,6 +901,7 @@ func (v *Validator) makePassive(params FailoverParams) (err error) {
 		SolanaRPCClient:                v.solanaRPCClient,
 		RPCURL:                         v.RPCAddress,
 		SkipTowerSync:                  params.SkipTowerSync,
+		TowerSettle:                    v.TowerSettle,
 		ActiveNodeInfo: &failover.NodeInfo{
 			Hostname:                       v.Hostname,
 			PublicIP:                       v.PublicIP,
